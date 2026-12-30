@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  
+<meta charset="UTF-8">
+  
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  
+<title>餐廳大富翁</title>
+  
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  
+<!-- 讀取中 -->
+  
+<section id="screen-loading" class="screen active">
+    
+<div class="card center">
+      
+<div class="logo">🍽️</div>
+      
+<p id="loading-text">連線中…</p>
+    
+</div>
+  
+</section>
+  
+<!-- 首頁：輸入暱稱、建房或加入 -->
+  
+<section id="screen-home" class="screen">
+    
+<div class="card">
+      
+<div class="logo">🍽️</div>
+      
+<h1>餐廳大富翁</h1>
+      
+<label for="input-nickname">你的暱稱</label>
+      
+<input id="input-nickname" maxlength="12" placeholder="最多 12 個字" autocomplete="off">
+      
+<button id="btn-create" class="btn primary">建立新房間</button>
+      
+<div class="divider"><span>或</span></div>
+      
+<label for="input-code">輸入房號加入</label>
+      
+<div class="row">
+        
+<input id="input-code" inputmode="numeric" maxlength="4" placeholder="4 位數字" autocomplete="off">
+        
+<button id="btn-join" class="btn">加入</button>
+      
+</div>
+    
+</div>
+  
+</section>
+  
+<!-- 等待室 -->
+  
+<section id="screen-lobby" class="screen">
+    
+<div class="card">
+      
+<div class="lobby-head">
+        
+<div>
+          
+<div class="muted">房號</div>
+          
+<div id="lobby-code" class="room-code">----</div>
+        
+</div>
+        
+<button id="btn-share" class="btn small">分享連結</button>
+      
+</div>
+      
+<h2>玩家 <span id="player-count" class="muted"></span></h2>
+      
+<ul id="player-list" class="player-list"></ul>
+      
+<h2>房間設定</h2>
+      
+<div class="settings">
+        
+<label for="set-money">起始資金</label>
+        
+<select id="set-money">
+          
+<option value="10000">10,000</option>
+          
+<option value="15000">15,000</option>
+          
+<option value="20000">20,000</option>
+          
+<option value="25000">25,000</option>
+          
+<option value="30000">30,000</option>
+        
+</select>
+        
+<label for="set-time">時間上限</label>
+        
+<select id="set-time">
+          
+<option value="">不限</option>
+          
+<option value="15">15 分鐘</option>
+          
+<option value="30">30 分鐘</option>
+          
+<option value="60">1 小時</option>
+        
+</select>
+      
+</div>
+      
+<p id="settings-note" class="muted small-text"></p>
+      
+<button id="btn-start" class="btn primary">開始遊戲</button>
+      
+<p id="start-note" class="muted small-text center-text"></p>
+      
+<button id="btn-leave" class="btn ghost">離開房間</button>
+    
+</div>
+  
+</section>
+  
+<div id="toast" class="toast"></div>
+  
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  
+<script src="config.js"></script>
+  
+<script src="app.js"></script>
+</body>
+</html>
