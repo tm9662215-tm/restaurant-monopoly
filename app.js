@@ -187,6 +187,10 @@ Game.lastEventId = null;
   
 Game.animPos = {};
   
+Game.queue = [];
+  
+Game.tokenTarget = {};
+  
 Chat.lastChatId = 0;
   
 history.replaceState(null, '', '?room=' + code);
