@@ -238,13 +238,17 @@ if (status === 'SUBSCRIBED') { refresh(); refreshEvents(); refreshChat(); }
   
 // 每 20 秒回報「我在線上」；每 15 秒保險重讀一次；每 10 秒更新在線燈號
   
-state.timers.push(setInterval(() => sb.rpc('heartbeat', { p_room_id: room_id }), 20000));
+// 注意：supabase 的 rpc 一定要 .then（或 await）才會真的送出去
+  
+const beat = () => sb.rpc('heartbeat', { p_room_id: room_id }).then(() => {}, () => {});
+  
+state.timers.push(setInterval(beat, 20000));
   
 state.timers.push(setInterval(() => { refresh(); refreshEvents(); refreshChat(); }, 15000));
   
 state.timers.push(setInterval(() => { if (state.room && state.room.status === 'waiting') renderLobby(); }, 10000));
   
-sb.rpc('heartbeat', { p_room_id: room_id });
+beat();
   
 await Promise.all([refresh(), refreshEvents(), refreshChat()]);
 }
