@@ -138,8 +138,6 @@ c.append(el('div', 'cell-emoji', sq.emoji || ''));
     
 c.append(el('div', 'cell-name', sq.name));
     
-c.append(el('div', 'cell-branches'));
-    
 c.append(el('div', 'cell-tokens'));
     
 c.addEventListener('click', () => openSquare(sq.position));
@@ -147,6 +145,34 @@ c.addEventListener('click', () => openSquare(sq.position));
 boardEl.append(c);
     
 return c;
+  
+});
+  
+// 分店／旗艦店的標記：放在格子內側那一圈（棋盤中間區的邊上），比較大、比較明顯
+  
+Game.badges = {};
+  
+Game.board.forEach((sq) => {
+    
+if (sq.kind !== 'restaurant') return;
+    
+const g = gridPos(sq.position);
+    
+const b = el('div', 'branch-badge');
+    
+const i = sq.position;
+    
+if (i < 10) { b.style.gridRow = 10; b.style.gridColumn = g.col; b.classList.add('side-bottom'); }
+    
+else if (i < 20) { b.style.gridRow = g.row; b.style.gridColumn = 2; b.classList.add('side-left'); }
+    
+else if (i < 30) { b.style.gridRow = 2; b.style.gridColumn = g.col; b.classList.add('side-top'); }
+    
+else { b.style.gridRow = g.row; b.style.gridColumn = 10; b.classList.add('side-right'); }
+    
+boardEl.append(b);
+    
+Game.badges[sq.position] = b;
   
 });
 }
@@ -191,9 +217,21 @@ c.style.boxShadow = owner ? `inset 0 0 0 3px ${owner.color}` : '';
     
 c.classList.toggle('mortgaged', !!(o && o.is_mortgaged));
     
-const br = c.querySelector('.cell-branches');
+const b = Game.badges && Game.badges[sq.position];
     
-br.textContent = !o || !o.branches ? '' : o.branches === 5 ? '⭐' : '•'.repeat(o.branches);
+if (b) {
+      
+const n = o ? o.branches : 0;
+      
+b.textContent = !n ? '' : n === 5 ? '⭐旗艦' : '🏠' + n;
+      
+b.classList.toggle('show', !!n);
+      
+b.classList.toggle('flagship', n === 5);
+      
+b.style.background = owner ? owner.color : '';
+    
+}
   
 });
   
@@ -355,9 +393,24 @@ main.textContent = '⏰ 不限時';
   
 }
   
-const left = secondsLeft(r.turn_deadline);
+const left = Math.max(0, secondsLeft(r.turn_deadline) ?? 0);
   
-sub.textContent = left === null ? '' : `這回合剩 ${Math.max(0, left)} 秒`;
+if (!r.turn_deadline) sub.textContent = '';
+  
+else if (r.turn_phase === 'debt') sub.textContent = `處理欠款剩 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  
+else if (r.turn_phase === 'auction') sub.textContent = `拍賣中：${nameOf(currentBidder())} 出價剩 ${left} 秒`;
+  
+else sub.textContent = `這回合剩 ${left} 秒`;
+  
+if (r.turn_phase !== 'debt' && r.turn_phase !== 'auction' && left <= 10) box.classList.add('urgent');
+}
+// 拍賣中：現在輪到誰出價
+function currentBidder() {
+  
+const a = state.room && state.room.pending && state.room.pending.auction;
+  
+return a && a.bidders ? a.bidders[a.idx] : null;
 }
 // ---------- 中間的操作區 ----------
 function renderCenter() {
@@ -376,7 +429,9 @@ const pending = r.pending || {};
   
 // 拍賣出價時不要整個重畫，免得輸入框被清掉
   
-const keepBid = r.turn_phase === 'auction' && box.dataset.phase === 'auction' && document.activeElement && document.activeElement.id === 'bid-input';
+const keepBid = r.turn_phase === 'auction' && box.dataset.phase === 'auction' && currentBidder() === state.playerId
+    
+&& document.activeElement && document.activeElement.id === 'bid-input';
   
 if (keepBid) { renderAuctionInfo(); return; }
   
@@ -402,9 +457,13 @@ return;
   
 box.append(el('div', 'center-title', myTurn ? '輪到你了！' : `輪到 ${turnName}`));
   
-if (r.dice) box.append(diceView(r.dice[0], r.dice[1]));
+// 欠款、拍賣時畫面比較擠：不顯示骰子和最近結果（看下方遊戲紀錄）
   
-if (Game.recent.length) box.append(resultsView());
+const busyPhase = r.turn_phase === 'debt' || r.turn_phase === 'auction';
+  
+if (r.dice && !busyPhase) box.append(diceView(r.dice[0], r.dice[1]));
+  
+if (Game.recent.length && !busyPhase) box.append(resultsView());
   
 if (r.turn_phase === 'roll') {
     
@@ -462,7 +521,7 @@ appendShopTools(box, me);
       
 box.append(button('結束回合', () => act('end_turn'), canBuild(me.position) ? '' : 'primary'));
       
-box.append(el('div', 'hint', '結束前也可以點棋盤上你的餐廳：抵押或贖回'));
+box.append(el('div', 'hint', '超過時間會自動換下一位'));
     
 } else {
       
@@ -476,15 +535,17 @@ const d = pending.debt;
     
 if (myTurn) {
       
-box.append(el('div', 'center-text warn', `你要付 $${fmt(d.amount)} ${d.reason || ''}，現金只有 $${fmt(me.money)}`));
+box.append(el('div', 'center-text warn', `你要付 $${fmt(d.amount)} ${d.reason || ''}，現金只有 $${fmt(me.money)}，還差 $${fmt(d.amount - me.money)}`));
       
-box.append(el('div', 'hint', '點你的餐廳：拆分店、抵押，或拿出來拍賣。錢夠了會自動付款。'));
+box.append(el('div', 'hint', '選一間店：拆分店、抵押，或拿出來拍賣（大家輪流出價）。錢夠了會自動付款。'));
+      
+box.append(debtList());
       
 box.append(button('宣告破產', () => {
         
 if (confirm('確定要宣告破產嗎？')) act('declare_bankruptcy');
       
-}, 'danger'));
+}, 'danger small'));
     
 } else {
       
@@ -500,31 +561,59 @@ renderAuctionInfo();
     
 const a = pending.auction;
     
-if (a.seller_id !== state.playerId && me && !me.is_bankrupt) {
+const cur = currentBidder();
+    
+if (cur === state.playerId) {
       
+const min = (a.high_bid || 0) + 10;
+      
+box.append(el('div', 'center-text warn', `輪到你出價！最少 $${fmt(min)}（你有 $${fmt(me.money)}）`));
+      
+if (me.money >= min) {
+        
 const row = el('div', 'row bid-row');
-      
+        
 const input = el('input');
-      
+        
 input.id = 'bid-input';
-      
+        
 input.type = 'number';
-      
+        
 input.inputMode = 'numeric';
-      
+        
 input.placeholder = '出價金額';
-      
+        
 row.append(input, button('出價', () => bid(parseInt(input.value, 10)), 'primary'));
-      
+        
 const quick = el('div', 'quick-bids');
-      
-[10, 100, 500].forEach((n) => quick.append(button('+' + n, () => bid((state.room.pending.auction.high_bid || 0) + n), 'small')));
-      
+        
+[10, 100, 500].forEach((n) => {
+          
+const q = button('+' + n, () => bid((state.room.pending.auction.high_bid || 0) + n), 'small');
+          
+if ((a.high_bid || 0) + n > me.money) q.disabled = true;
+          
+quick.append(q);
+        
+});
+        
 box.append(row, quick);
+      
+} else {
+        
+box.append(el('div', 'hint', '現金不夠出價'));
+      
+}
+      
+box.append(button('不出價', () => act('pass_bid'), 'small'));
     
 } else if (a.seller_id === state.playerId) {
       
-box.append(el('div', 'hint', '等其他人出價…'));
+box.append(el('div', 'hint', `等 ${nameOf(cur)} 出價…`));
+    
+} else {
+      
+box.append(el('div', 'hint', `等 ${nameOf(cur)} 出價…（每人 15 秒，輪流出價）`));
     
 }
   
@@ -544,7 +633,21 @@ const o = ownershipAt(a.position);
   
 const extra = o ? (o.branches === 5 ? '（含旗艦店）' : o.branches ? `（含 ${o.branches} 間分店）` : '') + (o.is_mortgaged ? '（抵押中）' : '') : '';
   
-const left = Math.max(0, secondsLeft(a.ends_at));
+const left = Math.max(0, secondsLeft(a.ends_at) ?? 0);
+  
+const cur = currentBidder();
+  
+const order = el('div', 'bid-order');
+  
+(a.bidders || []).forEach((id, i) => {
+    
+const chip = el('span', 'bo' + (id === cur ? ' now' : '') + (id === a.high_bidder ? ' high' : ''), nameOf(id));
+    
+if (i) order.append(el('span', 'bo-arrow', '→'));
+    
+order.append(chip);
+  
+});
   
 info.innerHTML = '';
   
@@ -554,7 +657,9 @@ el('div', 'center-text', `🔨 ${nameOf(a.seller_id)} 拍賣 ${sq.emoji} ${sq.na
     
 el('div', 'center-text big-num', a.high_bidder ? `$${fmt(a.high_bid)}（${nameOf(a.high_bidder)}）` : '還沒有人出價'),
     
-el('div', 'center-text muted', `剩 ${left} 秒`),
+order,
+    
+el('div', 'center-text' + (left <= 5 ? ' warn' : ' muted'), `輪到 ${nameOf(cur)}，剩 ${left} 秒`),
   
 );
 }
@@ -671,9 +776,13 @@ actions.append(button(`抵押（拿 $${fmt(sq.price / 2)}）`, doAct('mortgage_p
     
 }
     
-if (o.is_mortgaged && ['roll', 'end'].includes(ph)) {
+if (canRedeem(pos)) {
       
-actions.append(button(`贖回（付 $${fmt(Math.ceil(sq.price / 2 * 1.1))}）`, doAct('unmortgage_property')));
+actions.append(button(`贖回（付 $${fmt(redeemCost(pos))}）`, doAct('unmortgage_property'), 'primary'));
+    
+} else if (o.is_mortgaged) {
+      
+actions.append(el('div', 'hint', '抵押中：要再停到這間店才能贖回'));
     
 }
     
@@ -1049,6 +1158,30 @@ notify(e, '🔨');
       
 break;
     
+case 'auction_start':
+      
+notify(e, '🔨');
+      
+if (!fast) await sleep(800);
+      
+break;
+    
+case 'auction_none':
+      
+notify(e, '🔨', 'bad');
+      
+if (!fast) await sleep(800);
+      
+break;
+    
+case 'timeout':
+      
+notify(e, '⏰', 'bad');
+      
+if (!fast) await sleep(1000);
+      
+break;
+    
 default:
       
 notify(e, '📣');
@@ -1157,18 +1290,34 @@ const r = state.room;
   
 const o = ownershipAt(pos);
   
+const sq = Game.board[pos];
+  
 return !!(r && r.status === 'playing' && r.turn_player_id === state.playerId && r.turn_phase === 'end'
+    
+&& sq && sq.kind === 'restaurant'
     
 && r.pending && r.pending.can_build === pos && o && o.owner_id === state.playerId && !o.is_mortgaged && o.branches < 5);
 }
-// 回合中：停到自己的店就直接顯示開分店選項，另外有「我的店」按鈕
+// 停到自己抵押中的店，才能贖回
+function canRedeem(pos) {
+  
+const r = state.room;
+  
+const o = ownershipAt(pos);
+  
+return !!(r && r.status === 'playing' && r.turn_player_id === state.playerId && r.turn_phase === 'end'
+    
+&& r.pending && r.pending.can_build === pos && o && o.owner_id === state.playerId && o.is_mortgaged);
+}
+const redeemCost = (pos) => Math.ceil(Game.board[pos].price / 2 * 1.1);
+// 回合中：停到自己的店就直接顯示開分店／贖回，另外有「我的店」按鈕
 function appendShopTools(box, me) {
   
 const sq = Game.board[me.position];
   
 const o = ownershipAt(me.position);
   
-if (o && o.owner_id === state.playerId && sq.kind === 'restaurant') {
+if (o && o.owner_id === state.playerId) {
     
 if (canBuild(me.position)) {
       
@@ -1178,11 +1327,17 @@ box.append(button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}�
         
 () => act('build_branch', { p_position: me.position }), 'primary'));
     
-} else if (o.is_mortgaged) {
+} else if (canRedeem(me.position)) {
       
-box.append(el('div', 'hint', '這間店抵押中，贖回後再停到才能開分店'));
+box.append(el('div', 'center-text', `回到你抵押中的店：${sq.emoji} ${sq.name}`));
+      
+const b = button(`贖回（付 $${fmt(redeemCost(me.position))}）`, () => act('unmortgage_property', { p_position: me.position }), 'primary');
+      
+if (me.money < redeemCost(me.position)) { b.disabled = true; b.textContent = '錢不夠贖回'; }
+      
+box.append(b);
     
-} else if (o.branches < 5 && state.room.turn_phase === 'end') {
+} else if (sq.kind === 'restaurant' && o.branches < 5 && !o.is_mortgaged && state.room.turn_phase === 'end') {
       
 box.append(el('div', 'hint', '下次再停到這間店，就可以開分店'));
     
@@ -1193,6 +1348,51 @@ box.append(el('div', 'hint', '下次再停到這間店，就可以開分店'));
 const shops = myShops();
   
 if (shops.length) box.append(button(`我的店（${shops.length} 間）`, openMyShops, 'small'));
+}
+// 欠款時：中間直接列出自己的店，每間都可以拆分店／抵押／拍賣
+function debtList() {
+  
+const list = el('div', 'debt-list');
+  
+const shops = myShops();
+  
+if (!shops.length) list.append(el('div', 'hint', '你已經沒有店可以處理了'));
+  
+shops.forEach((o) => {
+    
+const sq = Game.board[o.position];
+    
+const row = el('div', 'debt-row');
+    
+if (sq.color_group) row.style.borderLeftColor = GROUP_COLORS[sq.color_group];
+    
+const status = [o.branches === 5 ? '⭐旗艦' : o.branches ? `🏠${o.branches}` : '', o.is_mortgaged ? '抵押中' : ''].filter(Boolean).join(' ');
+    
+const name = el('div', 'debt-name');
+    
+name.append(el('span', '', `${sq.emoji} ${sq.name}`), el('span', 'muted small-text', status));
+    
+const btns = el('div', 'debt-btns');
+    
+const P = { p_position: o.position };
+    
+if (o.branches > 0) btns.append(button(`拆${o.branches === 5 ? '旗艦' : '分店'} +$${fmt(sq.branch_cost / 2)}`, () => act('sell_branch', P), 'small'));
+    
+else if (!o.is_mortgaged) btns.append(button(`抵押 +$${fmt(sq.price / 2)}`, () => act('mortgage_property', P), 'small'));
+    
+btns.append(button('拍賣', () => {
+      
+if (confirm(`要把 ${sq.name}${o.branches ? '（連同分店）' : ''} 拿出來拍賣嗎？其他人會輪流出價，每人 15 秒。`)) act('start_auction', P);
+    
+}, 'small danger'));
+    
+row.append(name, btns);
+    
+list.append(row);
+  
+});
+  
+return list;
 }
 function openMyShops() {
   
@@ -1224,7 +1424,7 @@ list.append(row);
   
 });
   
-body.append(list, el('div', 'hint center-text', '停到自己的店時可以開分店；欠錢時可以拆分店、抵押或拍賣'), button('關閉', closeSheet, 'ghost'));
+body.append(list, el('div', 'hint center-text', '停到自己的店時可以開分店或贖回；欠錢時可以拆分店、抵押或拍賣'), button('關閉', closeSheet, 'ghost'));
   
 Game.sheetPos = null;
   
@@ -1251,7 +1451,9 @@ if ((overdue || timeUp) && Date.now() - Game.lastTimeoutCall > 3000) {
     
 Game.lastTimeoutCall = Date.now();
     
-sb.rpc('check_timeout', { p_room_id: state.roomId });
+// 注意：supabase 的 rpc 一定要 await（或 .then）才會真的送出去
+    
+sb.rpc('check_timeout', { p_room_id: state.roomId }).then(() => { refresh(); refreshEvents(); }, () => {});
   
 }
 }, 1000);
