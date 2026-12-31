@@ -298,9 +298,9 @@ chip.append(tok, info, money);
     
 // 房主可以把離線超過 3 分鐘的人設成託管
     
-if (isHost && state.room.status === 'playing' && !p.is_auto && !p.is_bankrupt
+if (isHost && state.room.status === 'playing' && !p.is_auto && !p.is_bankrupt && p.id !== state.playerId
         
-&& Date.now() - new Date(p.last_seen).getTime() > 180000) {
+&& nowMs() - new Date(p.last_seen).getTime() > 180000) {
       
 chip.append(button('託管', async (e) => {
         
