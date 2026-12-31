@@ -381,7 +381,7 @@ renderChat();
 // ---------- 等待室畫面 ----------
 function isOnline(p) {
   
-return Date.now() - new Date(p.last_seen).getTime() < 60000;
+return nowMs() - new Date(p.last_seen).getTime() < 60000;
 }
 function renderLobby() {
   
