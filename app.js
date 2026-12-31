@@ -1,6 +1,7 @@
 // =====================================================================
 // 餐廳大富翁：app.js
 // 負責：匿名登入、建房／加入、等待室、即時同步、斷線重連
+// 棋盤和遊戲操作在 board.js，聊天和貼圖在 chat.js
 // =====================================================================
 const sb = window.supabase.createClient(window.APP_CONFIG.supabaseUrl, window.APP_CONFIG.supabaseKey);
 const state = {
@@ -16,6 +17,12 @@ playerId: null,
 room: null,
   
 players: [],
+  
+ownerships: [],
+  
+events: [],
+  
+chats: [],
   
 channel: null,
   
@@ -98,6 +105,18 @@ session = data.session;
   
 state.userId = session.user.id;
   
+try {
+    
+await loadBoard();
+  
+} catch (e) {
+    
+$('loading-text').textContent = '讀不到棋盤資料，請確認 SQL 都執行過了';
+    
+return;
+  
+}
+  
 // 網址有房號：試著直接回到房間（斷線重連，或是點分享連結進來）
   
 if (codeFromUrl) {
@@ -164,21 +183,39 @@ state.code = code;
   
 state.playerId = player_id;
   
+Game.lastEventId = null;
+  
+Game.animPos = {};
+  
+Chat.lastChatId = 0;
+  
 history.replaceState(null, '', '?room=' + code);
   
-// 即時同步：房間或玩家有變動，就重新讀一次
+buildStickerBar();
+  
+// 即時同步：資料表有變動就重新讀；貼圖用廣播
+  
+const f = (table, extra) => Object.assign({ event: '*', schema: 'public', table }, extra);
   
 state.channel = sb
     
-.channel('room-' + room_id)
+.channel('room-' + room_id, { config: { broadcast: { self: false } } })
     
-.on('postgres_changes', { event: '*', schema: 'public', table: 'rooms', filter: 'id=eq.' + room_id }, refresh)
+.on('postgres_changes', f('rooms', { filter: 'id=eq.' + room_id }), refresh)
     
-.on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: 'room_id=eq.' + room_id }, refresh)
+.on('postgres_changes', f('players', { filter: 'room_id=eq.' + room_id }), refresh)
+    
+.on('postgres_changes', f('ownerships', { filter: 'room_id=eq.' + room_id }), refresh)
+    
+.on('postgres_changes', f('game_events', { filter: 'room_id=eq.' + room_id }), refreshEvents)
+    
+.on('postgres_changes', f('chat_messages', { filter: 'room_id=eq.' + room_id }), refreshChat)
+    
+.on('broadcast', { event: 'sticker' }, ({ payload }) => showSticker(payload))
     
 .subscribe((status) => {
       
-if (status === 'SUBSCRIBED') refresh();
+if (status === 'SUBSCRIBED') { refresh(); refreshEvents(); refreshChat(); }
     
 });
   
@@ -186,15 +223,13 @@ if (status === 'SUBSCRIBED') refresh();
   
 state.timers.push(setInterval(() => sb.rpc('heartbeat', { p_room_id: room_id }), 20000));
   
-state.timers.push(setInterval(refresh, 15000));
+state.timers.push(setInterval(() => { refresh(); refreshEvents(); refreshChat(); }, 15000));
   
-state.timers.push(setInterval(renderLobby, 10000));
+state.timers.push(setInterval(() => { if (state.room && state.room.status === 'waiting') renderLobby(); }, 10000));
   
 sb.rpc('heartbeat', { p_room_id: room_id });
   
-await refresh();
-  
-if (state.roomId === room_id) showScreen('lobby');
+await Promise.all([refresh(), refreshEvents(), refreshChat()]);
 }
 function stopRoom() {
   
@@ -209,6 +244,20 @@ state.timers = [];
 state.roomId = state.code = state.playerId = state.room = null;
   
 state.players = [];
+  
+state.ownerships = [];
+  
+state.events = [];
+  
+state.chats = [];
+}
+function backToHome() {
+  
+stopRoom();
+  
+history.replaceState(null, '', location.pathname);
+  
+showScreen('home');
 }
 let refreshing = false;
 let refreshAgain = false;
@@ -222,11 +271,13 @@ refreshing = true;
   
 const roomId = state.roomId;
   
-const [roomRes, playersRes] = await Promise.all([
+const [roomRes, playersRes, ownRes] = await Promise.all([
     
 sb.from('rooms').select('*').eq('id', roomId).maybeSingle(),
     
 sb.from('players').select('*').eq('room_id', roomId).order('seat'),
+    
+sb.from('ownerships').select('*').eq('room_id', roomId),
   
 ]);
   
@@ -234,7 +285,7 @@ refreshing = false;
   
 if (state.roomId !== roomId) return;
   
-if (roomRes.error || playersRes.error) {
+if (roomRes.error || playersRes.error || ownRes.error) {
     
 // 暫時連不上：先不動畫面，等下一次重讀
   
@@ -242,11 +293,7 @@ if (roomRes.error || playersRes.error) {
     
 // 房間不見了，或自己已經不在房內
     
-stopRoom();
-    
-history.replaceState(null, '', location.pathname);
-    
-showScreen('home');
+backToHome();
     
 toast('你已經不在這個房間了');
     
@@ -258,11 +305,61 @@ state.room = roomRes.data;
     
 state.players = playersRes.data;
     
+state.ownerships = ownRes.data;
+    
+if (state.room.status === 'waiting') {
+      
 renderLobby();
+      
+showScreen('lobby');
+    
+} else {
+      
+renderGame();
+      
+showScreen('game');
+    
+}
+    
+if (state.chats.length) renderChat();  // 玩家名字、顏色可能變了
   
 }
   
 if (refreshAgain) { refreshAgain = false; refresh(); }
+}
+async function refreshEvents() {
+  
+if (!state.roomId) return;
+  
+const roomId = state.roomId;
+  
+const { data, error } = await sb.from('game_events').select('*').eq('room_id', roomId)
+    
+.order('id', { ascending: false }).limit(60);
+  
+if (error || state.roomId !== roomId) return;
+  
+state.events = data.reverse();
+  
+renderLog();
+  
+handleNewEvents(state.events);
+}
+async function refreshChat() {
+  
+if (!state.roomId) return;
+  
+const roomId = state.roomId;
+  
+const { data, error } = await sb.from('chat_messages').select('*').eq('room_id', roomId)
+    
+.order('id', { ascending: false }).limit(60);
+  
+if (error || state.roomId !== roomId) return;
+  
+state.chats = data.reverse();
+  
+renderChat();
 }
 // ---------- 等待室畫面 ----------
 function isOnline(p) {
@@ -339,11 +436,7 @@ startBtn.style.display = isHost ? '' : 'none';
   
 startBtn.disabled = state.players.length < 2;
   
-if (room.status === 'playing') {
-    
-$('start-note').textContent = '遊戲已經開始（遊戲畫面製作中）';
-  
-} else if (isHost) {
+if (isHost) {
     
 $('start-note').textContent = state.players.length < 2 ? '至少要 2 個人才能開始' : '';
   
@@ -413,11 +506,7 @@ setBusy(false);
   
 if (error) return toast(errorText(error));
   
-stopRoom();
-  
-history.replaceState(null, '', location.pathname);
-  
-showScreen('home');
+backToHome();
 }
 // ---------- 綁定按鈕 ----------
 $('btn-create').addEventListener('click', createRoom);
@@ -427,7 +516,18 @@ $('btn-leave').addEventListener('click', leaveRoom);
 $('btn-share').addEventListener('click', shareRoom);
 $('set-money').addEventListener('change', saveSettings);
 $('set-time').addEventListener('change', saveSettings);
-$('btn-start').addEventListener('click', () => toast('遊戲本體還在製作中，下一階段就會有！'));
+$('btn-start').addEventListener('click', async () => {
+  
+$('btn-start').disabled = true;
+  
+const { error } = await sb.rpc('start_game', { p_room_id: state.roomId });
+  
+$('btn-start').disabled = false;
+  
+if (error) toast(errorText(error));
+  
+refresh();
+});
 // 手機切回來、網路恢復時，馬上重讀一次
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 window.addEventListener('online', refresh);
