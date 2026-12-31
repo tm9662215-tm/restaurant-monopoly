@@ -316,37 +316,48 @@ bar.append(chip);
   
 });
 }
+// 用伺服器的時間算倒數（避免手機時間不準）
+const nowMs = () => Date.now() + (Game.clockOffset || 0);
 function secondsLeft(ts) {
   
 if (!ts) return null;
   
-return Math.ceil((new Date(ts).getTime() - Date.now()) / 1000);
+return Math.ceil((new Date(ts).getTime() - nowMs()) / 1000);
 }
+// 上方的計時器：整局剩餘時間（有設時間上限時）＋這回合剩幾秒
 function renderClock() {
   
 const r = state.room;
   
-const parts = [];
+const box = document.getElementById('game-clock');
   
-if (r.status === 'playing') {
-    
-const left = secondsLeft(r.turn_deadline);
-    
-if (left !== null) parts.push('⏱ ' + Math.max(0, left) + ' 秒');
-    
+const main = box.querySelector('.gc-main');
+  
+const sub = box.querySelector('.gc-sub');
+  
+box.classList.remove('urgent');
+  
+if (r.status !== 'playing') { main.textContent = r.status === 'finished' ? '遊戲結束' : ''; sub.textContent = ''; return; }
+  
 const lim = r.settings && r.settings.time_limit_minutes;
-    
+  
 if (lim && r.started_at) {
-      
-const rest = Math.max(0, Math.floor((new Date(r.started_at).getTime() + lim * 60000 - Date.now()) / 1000));
-      
-parts.push('剩 ' + Math.floor(rest / 60) + ':' + String(rest % 60).padStart(2, '0'));
     
-}
+const rest = Math.max(0, Math.floor((new Date(r.started_at).getTime() + lim * 60000 - nowMs()) / 1000));
+    
+main.textContent = '⏰ 整局剩 ' + Math.floor(rest / 60) + ':' + String(rest % 60).padStart(2, '0');
+    
+if (rest <= 60) box.classList.add('urgent');
+  
+} else {
+    
+main.textContent = '⏰ 不限時';
   
 }
   
-document.getElementById('game-clock').textContent = parts.join('　');
+const left = secondsLeft(r.turn_deadline);
+  
+sub.textContent = left === null ? '' : `這回合剩 ${Math.max(0, left)} 秒`;
 }
 // ---------- 中間的操作區 ----------
 function renderCenter() {
@@ -447,9 +458,9 @@ box.append(el('div', 'center-text muted', `${turnName} 正在考慮要不要買�
     
 if (myTurn) {
       
-box.append(button('結束回合', () => act('end_turn'), 'primary'));
-      
 appendShopTools(box, me);
+      
+box.append(button('結束回合', () => act('end_turn'), canBuild(me.position) ? '' : 'primary'));
       
 box.append(el('div', 'hint', '結束前也可以點棋盤上你的餐廳：抵押或贖回'));
     
@@ -1230,11 +1241,11 @@ if (state.room.turn_phase === 'auction') renderAuctionInfo();
   
 const r = state.room;
   
-const overdue = r.turn_deadline && Date.now() > new Date(r.turn_deadline).getTime() + 1000;
+const overdue = r.turn_deadline && nowMs() > new Date(r.turn_deadline).getTime() + 1000;
   
 const lim = r.settings && r.settings.time_limit_minutes;
   
-const timeUp = lim && r.started_at && Date.now() > new Date(r.started_at).getTime() + lim * 60000;
+const timeUp = lim && r.started_at && nowMs() > new Date(r.started_at).getTime() + lim * 60000;
   
 if ((overdue || timeUp) && Date.now() - Game.lastTimeoutCall > 3000) {
     
