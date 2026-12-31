@@ -32,6 +32,10 @@ busy: false,        // 正在播放事件動畫
   
 tokenTarget: {},    // 播放中棋子要走到的位置
   
+recent: [],         // 棋盤中間顯示的最近結果
+  
+lastRoller: null,
+  
 acting: false,      // 按了按鈕、等伺服器回應中
   
 lastTimeoutCall: 0,
@@ -389,6 +393,8 @@ box.append(el('div', 'center-title', myTurn ? '輪到你了！' : `輪到 ${turn
   
 if (r.dice) box.append(diceView(r.dice[0], r.dice[1]));
   
+if (Game.recent.length) box.append(resultsView());
+  
 if (r.turn_phase === 'roll') {
     
 if (myTurn) {
@@ -445,7 +451,7 @@ box.append(button('結束回合', () => act('end_turn'), 'primary'));
       
 appendShopTools(box, me);
       
-box.append(el('div', 'hint', '結束前也可以點棋盤上你的餐廳：開分店、抵押或贖回'));
+box.append(el('div', 'hint', '結束前也可以點棋盤上你的餐廳：抵押或贖回'));
     
 } else {
       
@@ -636,7 +642,7 @@ const actions = el('div', 'sheet-actions');
     
 const doAct = (fn, args) => async () => { await act(fn, Object.assign({ p_position: pos }, args)); };
     
-if (canBuild(pos) && ['roll', 'end'].includes(ph)) {
+if (canBuild(pos)) {
       
 actions.append(button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開分店（$${fmt(sq.branch_cost)}）`, doAct('build_branch'), 'primary'));
     
@@ -743,43 +749,146 @@ const area = el('div', 'play-area');
   
 box.append(el('div', 'center-title', `輪到 ${nameOf(state.room.turn_player_id)}`), area);
   
+drawPlayArea(area, state.room.dice);
+  
 return area;
+}
+// 播放中的中間區：骰子 + 最近的結果
+function drawPlayArea(area, dice) {
+  
+area.innerHTML = '';
+  
+if (dice) area.append(diceView(dice[0], dice[1]));
+  
+area.append(resultsView());
+}
+// ---------- 立體骰子 ----------
+const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
+const FACE_ROT = { 1: [0, 0], 2: [90, 0], 3: [0, -90], 4: [0, 90], 5: [-90, 0], 6: [0, 180] };
+const TILT = 'rotateX(-16deg) rotateY(22deg)';
+function dieEl(v) {
+  
+const wrap = el('div', 'die3d');
+  
+const cube = el('div', 'cube');
+  
+[1, 2, 3, 4, 5, 6].forEach((n) => {
+    
+const f = el('div', 'face f' + n);
+    
+for (let i = 1; i <= 9; i++) {
+      
+const cell = el('span', 'pip-cell');
+      
+if (PIPS[n].includes(i)) cell.append(el('span', 'pip' + (n === 1 ? ' red' : '')));
+      
+f.append(cell);
+    
+}
+    
+cube.append(f);
+  
+});
+  
+const [ax, ay] = FACE_ROT[v];
+  
+cube.style.transform = `${TILT} rotateX(${ax}deg) rotateY(${ay}deg)`;
+  
+const hop = el('div', 'hop');
+  
+hop.append(cube);
+  
+wrap.append(hop, el('div', 'die-shadow'));
+  
+wrap.dataset.value = v;
+  
+return wrap;
 }
 function diceView(a, b) {
   
 const d = el('div', 'dice');
   
-d.append(el('span', 'die', DICE_FACES[a - 1]), el('span', 'die', DICE_FACES[b - 1]), el('span', 'dice-sum', `= ${a + b}`));
+d.append(dieEl(a), dieEl(b), el('span', 'dice-sum', `= ${a + b}`));
   
 return d;
 }
+// 擲骰動畫：骰子拋起、在空中翻滾、落地彈跳
 async function rollAnimation(a, b) {
   
 const area = showTurnHeader();
   
+const d = el('div', 'dice');
+  
+const dies = [dieEl(a), dieEl(b)];
+  
+const sum = el('span', 'dice-sum', '');
+  
+d.append(...dies, sum);
+  
 area.innerHTML = '';
   
-const d = el('div', 'dice rolling');
+area.append(d, resultsView());
   
-const d1 = el('span', 'die'), d2 = el('span', 'die');
-  
-d.append(d1, d2);
-  
-area.append(d);
-  
-for (let i = 0; i < 12; i++) {
+dies.forEach((w, i) => {
     
-d1.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
+const cube = w.querySelector('.cube');
     
-d2.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
+const [ax, ay] = FACE_ROT[+w.dataset.value];
     
-await sleep(75);
+const sx = ax + 720 + Math.floor(Math.random() * 4) * 90;
+    
+const sy = ay + 720 + Math.floor(Math.random() * 4) * 90;
+    
+cube.style.transition = 'none';
+    
+cube.style.transform = `${TILT} rotateX(${sx}deg) rotateY(${sy}deg)`;
+    
+void cube.offsetWidth;  // 讓瀏覽器先套用起始角度
+    
+cube.style.transition = `transform ${0.75 + i * 0.1}s cubic-bezier(.2,.7,.3,1)`;
+    
+cube.style.transform = `${TILT} rotateX(${ax}deg) rotateY(${ay}deg)`;
+    
+w.style.animationDelay = i * 0.08 + 's';
+    
+w.classList.add('throw');
   
+});
+  
+await sleep(1350);
+  
+sum.textContent = `= ${a + b}`;
+  
+await sleep(250);
 }
+// ---------- 結果顯示在棋盤中間 ----------
+function resultsView() {
   
-area.innerHTML = '';
+const list = el('div', 'results');
   
-area.append(diceView(a, b));
+Game.recent.forEach((r) => {
+    
+const item = el('div', 'result' + (r.tone ? ' ' + r.tone : '') + (r.mine ? ' mine' : ''));
+    
+item.append(el('span', 'r-icon', r.icon), el('span', 'r-text', r.text));
+    
+list.append(item);
+  
+});
+  
+return list;
+}
+function notify(e, icon, tone) {
+  
+Game.recent.push({ icon, tone, text: e.message, mine: e.actor_id === state.playerId || e.target_id === state.playerId });
+  
+Game.recent = Game.recent.slice(-4);
+  
+const box = document.getElementById('board-center');
+  
+const old = box.querySelector('.results');
+  
+if (old) old.replaceWith(resultsView());
 }
 async function walkTo(playerId, pos, fast) {
   
@@ -798,6 +907,8 @@ const me = state.playerId;
 switch (e.type) {
     
 case 'roll': {
+      
+Game.recent = [];  // 新的一擲：清掉上一擲的結果
       
 const m = /擲出 (\d) \+ (\d)/.exec(e.message);
       
@@ -935,27 +1046,6 @@ if (!fast) await sleep(300);
   
 }
 }
-// 右上角的結果通知：可以同時好幾則，每則停留 8 秒，點一下就關掉
-function notify(e, icon, tone) {
-  
-const box = document.getElementById('notices');
-  
-const n = el('div', 'notice' + (tone ? ' ' + tone : ''));
-  
-const mine = e.actor_id === state.playerId || e.target_id === state.playerId;
-  
-if (mine) n.classList.add('mine');
-  
-n.append(el('span', 'n-icon', icon), el('span', 'n-text', e.message));
-  
-n.addEventListener('click', () => n.remove());
-  
-box.append(n);
-  
-while (box.children.length > 5) box.firstChild.remove();
-  
-setTimeout(() => { n.classList.add('leaving'); setTimeout(() => n.remove(), 400); }, 8000);
-}
 function showBig(icon, text, ms) {
   
 return new Promise((resolve) => {
@@ -978,18 +1068,16 @@ pop.onclick = done;
   
 });
 }
-// 抽到卡片：大張卡片顯示 4 秒（點一下可以提早關）
+// 抽到卡片：在棋盤中間顯示 4 秒（點一下可以提早關）
 function showCard(e) {
   
 const m = /抽到(命運|機會)卡(?:【(.*?)】)?：「([\s\S]*)」$/.exec(e.message);
   
+const area = showTurnHeader();
+  
 return new Promise((resolve) => {
     
-const pop = document.getElementById('popup');
-    
-const body = document.getElementById('popup-body');
-    
-body.innerHTML = '';
+area.innerHTML = '';
     
 const card = el('div', 'card-face ' + (m && m[1] === '命運' ? 'fate' : 'chance'));
     
@@ -1005,15 +1093,15 @@ el('div', 'card-who', nameOf(e.actor_id) + ' 抽到'),
     
 );
     
-body.append(card);
+area.append(card);
     
-pop.classList.add('show');
+let t;
     
-const done = () => { pop.classList.remove('show'); pop.onclick = null; clearTimeout(t); resolve(); };
+const done = () => { clearTimeout(t); card.onclick = null; drawPlayArea(area, state.room.dice); resolve(); };
     
-const t = setTimeout(done, 4000);
+t = setTimeout(done, 4000);
     
-pop.onclick = done;
+card.onclick = done;
   
 });
 }
@@ -1051,21 +1139,18 @@ function myShops() {
   
 return state.ownerships.filter((o) => o.owner_id === state.playerId).sort((a, b) => a.position - b.position);
 }
+// 停到自己的店（之後的回合）才能開分店，每停一次開一間
 function canBuild(pos) {
   
-const sq = Game.board[pos];
+const r = state.room;
   
 const o = ownershipAt(pos);
   
-if (!o || o.owner_id !== state.playerId || sq.kind !== 'restaurant' || o.branches >= 5) return false;
-  
-const group = Game.board.filter((x) => x.color_group === sq.color_group).map((x) => ownershipAt(x.position));
-  
-if (!group.every((g) => g && g.owner_id === state.playerId && !g.is_mortgaged)) return false;
-  
-return group.every((g) => g.branches >= o.branches);
+return !!(r && r.status === 'playing' && r.turn_player_id === state.playerId && r.turn_phase === 'end'
+    
+&& r.pending && r.pending.can_build === pos && o && o.owner_id === state.playerId && !o.is_mortgaged && o.branches < 5);
 }
-// 回合中：走到自己的店就直接顯示開分店選項，另外有「我的店」按鈕
+// 回合中：停到自己的店就直接顯示開分店選項，另外有「我的店」按鈕
 function appendShopTools(box, me) {
   
 const sq = Game.board[me.position];
@@ -1074,17 +1159,21 @@ const o = ownershipAt(me.position);
   
 if (o && o.owner_id === state.playerId && sq.kind === 'restaurant') {
     
-box.append(el('div', 'center-text', `這是你的店：${sq.emoji} ${sq.name}`));
-    
 if (canBuild(me.position)) {
       
-box.append(button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開分店（$${fmt(sq.branch_cost)}）`,
+box.append(el('div', 'center-text', `回到你的店：${sq.emoji} ${sq.name}`));
+      
+box.append(button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開第 ${o.branches + 1} 間分店（$${fmt(sq.branch_cost)}）`,
         
 () => act('build_branch', { p_position: me.position }), 'primary'));
     
-} else if (o.branches < 5) {
+} else if (o.is_mortgaged) {
       
-box.append(el('div', 'hint', '同一區的餐廳全部都買下來（而且沒有抵押），才能開分店'));
+box.append(el('div', 'hint', '這間店抵押中，贖回後再停到才能開分店'));
+    
+} else if (o.branches < 5 && state.room.turn_phase === 'end') {
+      
+box.append(el('div', 'hint', '下次再停到這間店，就可以開分店'));
     
 }
   
@@ -1092,13 +1181,7 @@ box.append(el('div', 'hint', '同一區的餐廳全部都買下來（而且沒�
   
 const shops = myShops();
   
-if (shops.length) {
-    
-const n = shops.filter((x) => canBuild(x.position)).length;
-    
-box.append(button(`我的店（${shops.length} 間${n ? `，${n} 間可開分店` : ''}）`, openMyShops, 'small'));
-  
-}
+if (shops.length) box.append(button(`我的店（${shops.length} 間）`, openMyShops, 'small'));
 }
 function openMyShops() {
   
@@ -1118,7 +1201,7 @@ const row = el('button', 'shop-row');
     
 if (sq.color_group) row.style.borderLeftColor = GROUP_COLORS[sq.color_group];
     
-const status = [o.branches === 5 ? '⭐ 旗艦店' : o.branches ? `${o.branches} 間分店` : '', o.is_mortgaged ? '抵押中' : '', canBuild(o.position) ? '可開分店' : '']
+const status = [o.branches === 5 ? '⭐ 旗艦店' : o.branches ? `${o.branches} 間分店` : '', o.is_mortgaged ? '抵押中' : '']
       
 .filter(Boolean).join('・');
     
@@ -1130,7 +1213,7 @@ list.append(row);
   
 });
   
-body.append(list, button('關閉', closeSheet, 'ghost'));
+body.append(list, el('div', 'hint center-text', '停到自己的店時可以開分店；欠錢時可以拆分店、抵押或拍賣'), button('關閉', closeSheet, 'ghost'));
   
 Game.sheetPos = null;
   
