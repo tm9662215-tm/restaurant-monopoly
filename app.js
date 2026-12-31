@@ -105,6 +105,8 @@ session = data.session;
   
 state.userId = session.user.id;
   
+syncClock();
+  
 try {
     
 await loadBoard();
@@ -130,6 +132,17 @@ if (getNickname()) toast(errorText(error));
 }
   
 showScreen('home');
+}
+// 跟伺服器對時，倒數計時才準
+async function syncClock() {
+  
+const t0 = Date.now();
+  
+const { data, error } = await sb.rpc('server_time');
+  
+const t1 = Date.now();
+  
+if (!error && data) Game.clockOffset = new Date(data).getTime() - (t0 + t1) / 2;
 }
 // ---------- 首頁按鈕 ----------
 async function createRoom() {
