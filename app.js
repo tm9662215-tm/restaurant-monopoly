@@ -1,5 +1,5 @@
 // =====================================================================
-// 餐廳大富翁：app.js
+// 餐旅大亨：app.js
 // 負責：匿名登入、建房／加入、等待室、即時同步、斷線重連
 // 棋盤和遊戲操作在 board.js，聊天和貼圖在 chat.js
 // =====================================================================
@@ -495,11 +495,11 @@ async function shareRoom() {
   
 const link = roomLink(state.code);
   
-const text = `來玩餐廳大富翁！房號 ${state.code}`;
+const text = `來玩餐旅大亨！房號 ${state.code}`;
   
 if (navigator.share) {
     
-try { await navigator.share({ title: '餐廳大富翁', text, url: link }); return; } catch (e) { /* 取消分享 */ }
+try { await navigator.share({ title: '餐旅大亨', text, url: link }); return; } catch (e) { /* 取消分享 */ }
   
 }
   
