@@ -1,5 +1,5 @@
 // =====================================================================
-// 餐廳大富翁：board.js
+// 餐旅大亨：board.js
 // 負責：棋盤畫面、棋子移動動畫、操作按鈕、點格子看資料、事件彈窗、超時檢查
 // （用到 app.js 裡的 sb、state、toast、errorText）
 // =====================================================================
@@ -199,7 +199,7 @@ renderClock();
   
 if (document.getElementById('sheet').classList.contains('show')) {
     
-if (Game.sheetPos === null) openMyShops(); else openSquare(Game.sheetPos);
+if (Game.sheetPos === null) openMyShops(Game.sheetPlayer); else openSquare(Game.sheetPos);
   
 }
 }
@@ -334,6 +334,8 @@ info.append(nm, el('div', 'pflags', flags.join(' ')));
     
 chip.append(tok, info, money);
     
+chip.addEventListener('click', () => openMyShops(p.id));
+    
 // 房主可以把離線超過 3 分鐘的人設成託管
     
 if (isHost && state.room.status === 'playing' && !p.is_auto && !p.is_bankrupt && p.id !== state.playerId
@@ -459,7 +461,9 @@ box.append(el('div', 'center-title', myTurn ? '輪到你了！' : `輪到 ${turn
   
 // 欠款、拍賣時畫面比較擠：不顯示骰子和最近結果（看下方遊戲紀錄）
   
-const busyPhase = r.turn_phase === 'debt' || r.turn_phase === 'auction';
+const busyPhase = r.turn_phase === 'debt' || r.turn_phase === 'auction'
+    
+|| (r.turn_phase === 'roll' && myTurn && me && me.jail_turns > 0);
   
 if (r.dice && !busyPhase) box.append(diceView(r.dice[0], r.dice[1]));
   
@@ -471,13 +475,19 @@ if (myTurn) {
       
 if (me.jail_turns > 0) {
         
-box.append(el('div', 'center-text', `你在停業整頓（第 ${me.jail_turns} 回合）。擲出相同點數就能出來。`));
+box.append(el('div', 'center-text', `🚧 你在停業整頓（第 ${me.jail_turns} 回合，最多 3 回合）`));
         
-box.append(button('擲骰子', () => act('roll_dice'), 'primary'));
+box.append(el('div', 'hint', '擲出相同點數、付 1,000 元或用特赦券都能出來，出來後再擲骰移動'));
         
-box.append(button('付 1,000 元出來', () => act('pay_jail_fine')));
+if (me.pardon_cards > 0) box.append(button(`🎫 用特赦券出來（你有 ${me.pardon_cards} 張）`, () => act('use_pardon_card'), 'primary'));
         
-if (me.pardon_cards > 0) box.append(button(`用特赦券（${me.pardon_cards} 張）`, () => act('use_pardon_card')));
+box.append(button('擲骰子（擲出相同點數就出來）', () => act('roll_dice'), me.pardon_cards > 0 ? '' : 'primary'));
+        
+const fine = button('付 1,000 元出來', () => act('pay_jail_fine'));
+        
+if (me.money < 1000) { fine.disabled = true; fine.textContent = '現金不夠 1,000 元'; }
+        
+box.append(fine);
       
 } else {
         
@@ -516,6 +526,12 @@ box.append(el('div', 'center-text muted', `${turnName} 正在考慮要不要買�
 } else if (r.turn_phase === 'end') {
     
 if (myTurn) {
+      
+if (me.jail_turns > 0 && me.pardon_cards > 0) {
+        
+box.append(button(`🎫 現在就用特赦券出來（你有 ${me.pardon_cards} 張）`, () => act('use_pardon_card'), 'small'));
+      
+}
       
 appendShopTools(box, me);
       
@@ -708,7 +724,7 @@ const labels = ['無分店', '1 間分店', '2 間分店', '3 間分店', '4 間
     
 sq.rents.forEach((v, i) => line('餐費・' + labels[i], '$' + fmt(v)));
     
-line('（整區都是自己的、沒分店）', '$' + fmt(sq.rents[0] * 2));
+line('整區都是同一個老闆', '以上餐費 ×2（整區有店抵押就不加倍）');
     
 line('每間分店', '$' + fmt(sq.branch_cost));
   
@@ -1347,7 +1363,7 @@ box.append(el('div', 'hint', '下次再停到這間店，就可以開分店'));
   
 const shops = myShops();
   
-if (shops.length) box.append(button(`我的店（${shops.length} 間）`, openMyShops, 'small'));
+if (shops.length) box.append(button(`我的店（${shops.length} 間）`, () => openMyShops(), 'small'));
 }
 // 欠款時：中間直接列出自己的店，每間都可以拆分店／抵押／拍賣
 function debtList() {
@@ -1394,17 +1410,30 @@ list.append(row);
   
 return list;
 }
-function openMyShops() {
+// 看某個玩家的店（不給 id = 自己）
+function openMyShops(pid) {
+  
+pid = pid || state.playerId;
+  
+const mine = pid === state.playerId;
   
 const body = document.getElementById('sheet-body');
   
 body.innerHTML = '';
   
-body.append(el('div', 'sheet-title center-text', '我的店'));
+const p = state.players.find((x) => x.id === pid) || {};
+  
+body.append(el('div', 'sheet-title center-text', mine ? '我的店' : `${p.token || ''} ${p.nickname || ''} 的店`));
+  
+if (!mine && p.id) body.append(el('div', 'muted center-text', `現金 $${fmt(p.money)}${p.pardon_cards ? `・特赦券 ${p.pardon_cards} 張` : ''}`));
   
 const list = el('div', 'shop-list');
   
-myShops().forEach((o) => {
+const shops = state.ownerships.filter((o) => o.owner_id === pid).sort((a, b) => a.position - b.position);
+  
+if (!shops.length) list.append(el('div', 'hint center-text', '還沒有店'));
+  
+shops.forEach((o) => {
     
 const sq = Game.board[o.position];
     
@@ -1427,6 +1456,8 @@ list.append(row);
 body.append(list, el('div', 'hint center-text', '停到自己的店時可以開分店或贖回；欠錢時可以拆分店、抵押或拍賣'), button('關閉', closeSheet, 'ghost'));
   
 Game.sheetPos = null;
+  
+Game.sheetPlayer = pid;
   
 document.getElementById('sheet').classList.add('show');
 }
