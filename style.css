@@ -555,3 +555,5 @@ box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
 }
 /* ===== 第七版 ===== */
 .pchip { cursor: pointer; }
+/* ===== 第八版 ===== */
+.pchip { touch-action: manipulation; -webkit-tap-highlight-color: rgba(0, 0, 0, .08); user-select: none; }
