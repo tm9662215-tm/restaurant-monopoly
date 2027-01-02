@@ -292,13 +292,45 @@ function renderPlayersBar() {
   
 const bar = document.getElementById('players-bar');
   
+const isHost = state.room.host_player_id === state.playerId;
+  
+// 內容沒變就不重畫：手機點名牌時，如果剛好重畫，點擊會不見
+  
+const sig = JSON.stringify([state.room.turn_player_id, state.room.status, isHost, state.playerId,
+    
+state.players.map((p) => [p.id, p.nickname, p.money, p.is_bankrupt, p.has_left, p.jail_turns, p.pardon_cards, p.is_auto,
+      
+isOnline(p), p.final_rank, nowMs() - new Date(p.last_seen).getTime() > 180000])]);
+  
+if (bar.dataset.sig === sig) return;
+  
+bar.dataset.sig = sig;
+  
 bar.innerHTML = '';
   
-const isHost = state.room.host_player_id === state.playerId;
+if (!bar.dataset.bound) {
+    
+bar.dataset.bound = '1';
+    
+bar.addEventListener('click', (e) => {
+      
+if (e.target.closest('button')) return;
+      
+const chip = e.target.closest('.pchip');
+      
+if (chip && chip.dataset.pid) openMyShops(chip.dataset.pid);
+    
+});
+  
+}
   
 state.players.forEach((p) => {
     
 const chip = el('div', 'pchip');
+    
+chip.dataset.pid = p.id;
+    
+chip.setAttribute('role', 'button');
     
 if (p.id === state.room.turn_player_id) chip.classList.add('turn');
     
@@ -333,8 +365,6 @@ const money = el('div', 'pmoney', p.is_bankrupt ? '' : '$' + fmt(p.money));
 info.append(nm, el('div', 'pflags', flags.join(' ')));
     
 chip.append(tok, info, money);
-    
-chip.addEventListener('click', () => openMyShops(p.id));
     
 // 房主可以把離線超過 3 分鐘的人設成託管
     
@@ -475,9 +505,9 @@ if (myTurn) {
       
 if (me.jail_turns > 0) {
         
-box.append(el('div', 'center-text', `🚧 你在停業整頓（第 ${me.jail_turns} 回合，最多 3 回合）`));
+box.append(el('div', 'center-text', `🚧 你在停業整頓（第 ${Math.min(me.jail_turns, 3)} 回合，共 3 回合）`));
         
-box.append(el('div', 'hint', '擲出相同點數、付 1,000 元或用特赦券都能出來，出來後再擲骰移動'));
+box.append(el('div', 'hint', '擲出相同點數、付 1,000 元或用特赦券都能出來，出來後再擲骰移動。關滿 3 回合，下一回合就直接出來'));
         
 if (me.pardon_cards > 0) box.append(button(`🎫 用特赦券出來（你有 ${me.pardon_cards} 張）`, () => act('use_pardon_card'), 'primary'));
         
@@ -647,7 +677,7 @@ const sq = Game.board[a.position];
   
 const o = ownershipAt(a.position);
   
-const extra = o ? (o.branches === 5 ? '（含旗艦店）' : o.branches ? `（含 ${o.branches} 間分店）` : '') + (o.is_mortgaged ? '（抵押中）' : '') : '';
+const extra = o ? (o.branches === 5 ? '（含旗艦店）' : o.branches ? `（含 ${o.branches} 間分店）` : '') + (o.is_mortgaged ? '（抵押中，買到也是抵押狀態）' : '') : '';
   
 const left = Math.max(0, secondsLeft(a.ends_at) ?? 0);
   
@@ -774,9 +804,15 @@ const actions = el('div', 'sheet-actions');
     
 const doAct = (fn, args) => async () => { await act(fn, Object.assign({ p_position: pos }, args)); };
     
+const money = (myPlayer() || {}).money || 0;
+    
 if (canBuild(pos)) {
       
-actions.append(button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開分店（$${fmt(sq.branch_cost)}）`, doAct('build_branch'), 'primary'));
+const b = button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開分店（$${fmt(sq.branch_cost)}）`, doAct('build_branch'), 'primary');
+      
+if (money < sq.branch_cost) { b.disabled = true; b.textContent = `錢不夠開分店（要 $${fmt(sq.branch_cost)}）`; }
+      
+actions.append(b);
     
 }
     
@@ -794,7 +830,11 @@ actions.append(button(`抵押（拿 $${fmt(sq.price / 2)}）`, doAct('mortgage_p
     
 if (canRedeem(pos)) {
       
-actions.append(button(`贖回（付 $${fmt(redeemCost(pos))}）`, doAct('unmortgage_property'), 'primary'));
+const b = button(`贖回（付 $${fmt(redeemCost(pos))}）`, doAct('unmortgage_property'), 'primary');
+      
+if (money < redeemCost(pos)) { b.disabled = true; b.textContent = `錢不夠贖回（要 $${fmt(redeemCost(pos))}）`; }
+      
+actions.append(b);
     
 } else if (o.is_mortgaged) {
       
@@ -1339,9 +1379,13 @@ if (canBuild(me.position)) {
       
 box.append(el('div', 'center-text', `回到你的店：${sq.emoji} ${sq.name}`));
       
-box.append(button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開第 ${o.branches + 1} 間分店（$${fmt(sq.branch_cost)}）`,
+const b = button(o.branches === 4 ? `升級旗艦店（$${fmt(sq.branch_cost)}）` : `開第 ${o.branches + 1} 間分店（$${fmt(sq.branch_cost)}）`,
         
-() => act('build_branch', { p_position: me.position }), 'primary'));
+() => act('build_branch', { p_position: me.position }), 'primary');
+      
+if (me.money < sq.branch_cost) { b.disabled = true; b.textContent = `錢不夠開分店（要 $${fmt(sq.branch_cost)}）`; }
+      
+box.append(b);
     
 } else if (canRedeem(me.position)) {
       
@@ -1349,7 +1393,7 @@ box.append(el('div', 'center-text', `回到你抵押中的店：${sq.emoji} ${sq
       
 const b = button(`贖回（付 $${fmt(redeemCost(me.position))}）`, () => act('unmortgage_property', { p_position: me.position }), 'primary');
       
-if (me.money < redeemCost(me.position)) { b.disabled = true; b.textContent = '錢不夠贖回'; }
+if (me.money < redeemCost(me.position)) { b.disabled = true; b.textContent = `錢不夠贖回（要 $${fmt(redeemCost(me.position))}）`; }
       
 box.append(b);
     
