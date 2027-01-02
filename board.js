@@ -1469,8 +1469,6 @@ const p = state.players.find((x) => x.id === pid) || {};
   
 body.append(el('div', 'sheet-title center-text', mine ? '我的店' : `${p.token || ''} ${p.nickname || ''} 的店`));
   
-if (!mine && p.id) body.append(el('div', 'muted center-text', `現金 $${fmt(p.money)}${p.pardon_cards ? `・特赦券 ${p.pardon_cards} 張` : ''}`));
-  
 const list = el('div', 'shop-list');
   
 const shops = state.ownerships.filter((o) => o.owner_id === pid).sort((a, b) => a.position - b.position);
